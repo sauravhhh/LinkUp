@@ -101,7 +101,7 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
     </div>
     <div class="row">
       <button class="btn primary" id="copyCodeBtn">Copy code</button>
-      <button class="btn ghost" id="shareLinkBtn">Share link</button>
+      <button class="btn ghost" id="shareLinkBtn">Share code &amp; link</button>
     </div>
     <div class="waiting"><span class="spin"></span><span id="waitText">Waiting for the other person to join…</span></div>
     <div class="err" id="waitErr"></div>
@@ -338,10 +338,11 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
   $("copyCodeBtn").addEventListener("click", function(){ copyText(roomCode, $("copyCodeBtn")); });
   $("shareLinkBtn").addEventListener("click", function(){
     var link = roomLink(roomCode);
+    var both = "Join my LinkUp room!\nCode: " + roomCode + "\nLink: " + link;
     if (navigator.share){
-      navigator.share({ title: "LinkUp", text: "Join my LinkUp room with code " + roomCode, url: link }).catch(function(){});
+      navigator.share({ title: "LinkUp", text: both, url: link }).catch(function(){});
     } else {
-      copyText(link, $("shareLinkBtn"), "Link copied!");
+      copyText(both, $("shareLinkBtn"), "Code & link copied!");
     }
   });
 
