@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LinkUp — text with one person, no sign-up</title>
+<script src="peerjs.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--accent:#0d9488;--accent-dark:#0f766e;--ink:#1a1a1a;--grey:#777;--line:#e5e5e5;--light:#f4f4f4}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:#fff}
+.wrap{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding:0 16px}
+/* header */
+header{display:flex;align-items:center;justify-content:space-between;padding:16px 0 8px}
+.logo{font-size:26px;font-weight:800;letter-spacing:-.5px}
+.logo span{color:var(--accent)}
+.status{font-size:13px;color:var(--grey);display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:#ccc;display:inline-block}
+.dot.on{background:#22c55e}
+.dot.wait{background:#f59e0b}
+/* screens */
+.screen{display:none;flex:1;flex-direction:column}
+.screen.active{display:flex}
+h1{font-size:24px;line-height:1.3;margin:14px 0 6px}
+.sub{color:var(--grey);font-size:15px;line-height:1.5;margin-bottom:18px}
+label{font-size:14px;font-weight:600;display:block;margin:14px 0 6px}
+input[type=text]{width:100%;padding:13px 14px;font-size:17px;border:1px solid #ccc;border-radius:10px;outline:none;font-family:inherit}
+input[type=text]:focus{border-color:var(--accent)}
+.btn{display:block;width:100%;padding:14px;font-size:17px;font-weight:700;border-radius:10px;border:none;cursor:pointer;font-family:inherit;margin-top:12px}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.primary:active{background:var(--accent-dark)}
+.btn.ghost{background:#fff;color:var(--accent);border:1.5px solid var(--accent)}
+.btn.small{width:auto;padding:9px 16px;font-size:15px;margin-top:0}
+.divider{display:flex;align-items:center;gap:10px;color:var(--grey);font-size:13px;margin:22px 0 4px}
+.divider:before,.divider:after{content:"";flex:1;height:1px;background:var(--line)}
+.note{font-size:13px;color:var(--grey);line-height:1.55;background:var(--light);border-radius:10px;padding:12px 14px;margin-top:auto;margin-bottom:18px}
+.note b{color:#555}
+/* waiting / room code */
+.code-box{text-align:center;padding:26px 10px 10px}
+.code-label{font-size:14px;color:var(--grey)}
+.code{font-size:44px;font-weight:800;letter-spacing:2px;margin:8px 0 4px}
+.code-hint{font-size:14px;color:var(--grey)}
+.row{display:flex;gap:10px;margin-top:16px}
+.row .btn{flex:1;margin-top:0}
+.waiting{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--grey);font-size:15px;margin-top:22px}
+.spin{width:18px;height:18px;border:2px solid #d1d5db;border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:14px;border-radius:10px;padding:12px 14px;margin-top:14px;display:none}
+.err.show{display:block}
+/* chat */
+.chat-head{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.chat-head .room{font-size:14px;color:var(--grey)}
+.chat-head .who{font-size:15px;font-weight:700}
+.chat-head .who button{background:none;border:none;color:var(--accent);font-size:13px;cursor:pointer;font-family:inherit;padding:0 0 0 6px}
+#msgs{flex:1;overflow-y:auto;padding:16px 2px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:78%;padding:10px 13px;border-radius:14px;font-size:16px;line-height:1.45;word-wrap:break-word}
+.msg .meta{font-size:11px;color:#999;margin-top:4px}
+.msg.me{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.msg.me .meta{color:rgba(255,255,255,.75)}
+.msg.them{align-self:flex-start;background:var(--light);border-bottom-left-radius:4px}
+.msg .who-line{font-size:12px;font-weight:700;opacity:.75;margin-bottom:2px}
+.left-banner{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:14px;border-radius:10px;padding:10px 14px;margin:10px 0;display:none;text-align:center}
+.left-banner.show{display:block}
+.composer{display:flex;gap:8px;padding:12px 0 16px;border-top:1px solid var(--line)}
+.composer input{flex:1}
+.send-btn{width:52px;height:52px;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:20px;cursor:pointer;flex-shrink:0}
+.send-btn:active{background:var(--accent-dark)}
+footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">Link<span>Up</span></div>
+    <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Not connected</span></div>
+  </header>
+
+  <!-- HOME -->
+  <div class="screen active" id="homeScreen">
+    <h1>Text with one person.<br>No sign-up, nothing saved.</h1>
+    <p class="sub">Create a room, share the code or link, and the other person joins. Your messages go straight from your phone to theirs.</p>
+    <label for="nameInput">Your name</label>
+    <input type="text" id="nameInput" placeholder="e.g. Saurabh" maxlength="24" autocomplete="off">
+    <button class="btn primary" id="createBtn">Create a room</button>
+    <div class="divider">or join one</div>
+    <label for="codeInput">Room code</label>
+    <input type="text" id="codeInput" placeholder="e.g. mango-7392" maxlength="24" autocomplete="off" autocapitalize="off">
+    <button class="btn ghost" id="joinBtn">Join room</button>
+    <div class="err" id="homeErr"></div>
+    <div class="note"><b>How it works:</b> messages travel directly between the two phones and are <b>not saved anywhere</b>. Both people must be online at the same time — if one is offline, messages sent then won't arrive, and the chat disappears when the page is closed.</div>
+  </div>
+
+  <!-- WAITING -->
+  <div class="screen" id="waitScreen">
+    <h1>Share this code</h1>
+    <p class="sub">The other person opens LinkUp and joins with this code — or just tap the link.</p>
+    <div class="code-box">
+      <div class="code-label">ROOM CODE</div>
+      <div class="code" id="roomCodeBig">—</div>
+      <div class="code-hint" id="roomLinkText">—</div>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="copyCodeBtn">Copy code</button>
+      <button class="btn ghost" id="shareLinkBtn">Share link</button>
+    </div>
+    <div class="waiting"><span class="spin"></span><span id="waitText">Waiting for the other person to join…</span></div>
+    <div class="err" id="waitErr"></div>
+    <div class="note">Keep this page open while you wait. If you close it, the room code stops working.</div>
+  </div>
+
+  <!-- CHAT -->
+  <div class="screen" id="chatScreen">
+    <div class="chat-head">
+      <div>
+        <div class="who"><span id="myNameLabel">You</span><button id="changeNameBtn">change</button></div>
+        <div class="room">Room <span id="roomCodeSmall">—</span></div>
+      </div>
+      <button class="btn ghost small" id="leaveBtn">Leave</button>
+    </div>
+    <div class="left-banner" id="leftBanner">The other person left. <button class="btn ghost small" id="newRoomBtn" style="margin-left:8px">New room</button></div>
+    <div id="msgs"></div>
+    <div class="composer">
+      <input type="text" id="msgInput" placeholder="Type a message…" autocomplete="off">
+      <button class="send-btn" id="sendBtn" aria-label="Send">&#10148;</button>
+    </div>
+  </div>
+
+  <footer>LinkUp — direct, private, nothing stored.</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var WORDS = ["mango","blue","coral","sunny","river","cloud","star","moon","peach","mint","amber","ruby","pearl","ocean","forest","meadow","ember","frost","willow","hazel","ivory","comet","breeze","harbor","velvet","cinder","maple","jasper","lumen","onyx","sable","tulip"];
+  var BASE_URL = "https://sauravhhh.github.io/LinkUp/";
+
+  var peer = null, conn = null, myRole = null, roomCode = null;
+  var myName = localStorage.getItem("linkup-name") || "";
+
+  var $ = function(id){ return document.getElementById(id); };
+  var homeScreen = $("homeScreen"), waitScreen = $("waitScreen"), chatScreen = $("chatScreen");
+  var statusDot = $("statusDot"), statusText = $("statusText");
+
+  function setStatus(mode, text){
+    statusDot.className = "dot" + (mode ? " " + mode : "");
+    statusText.textContent = text;
+  }
+  function show(screen){
+    [homeScreen, waitScreen, chatScreen].forEach(function(s){ s.classList.remove("active"); });
+    screen.classList.add("active");
+  }
+  function showErr(el, msg){
+    el.textContent = msg; el.classList.add("show");
+  }
+  function hideErr(el){ el.classList.remove("show"); el.textContent = ""; }
+  function normCode(c){ return (c || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-"); }
+  function genCode(){
+    var w = WORDS[Math.floor(Math.random() * WORDS.length)];
+    var n = Math.floor(1000 + Math.random() * 9000);
+    return w + "-" + n;
+  }
+  function roomLink(code){ return BASE_URL + "?room=" + encodeURIComponent(code); }
+  function timeStr(ts){
+    var d = new Date(ts);
+    var h = d.getHours(), m = d.getMinutes();
+    return (h < 10 ? "0" + h : h) + ":" + (m < 10 ? "0" + m : m);
+  }
+  function addMsg(data, me){
+    var box = $("msgs");
+    var div = document.createElement("div");
+    div.className = "msg " + (me ? "me" : "them");
+    var who = document.createElement("div");
+    who.className = "who-line";
+    who.textContent = me ? "You" : (data.name || "Them");
+    var body = document.createElement("div");
+    body.textContent = data.text;
+    var meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = timeStr(data.time || Date.now());
+    div.appendChild(who); div.appendChild(body); div.appendChild(meta);
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+  function copyText(text, btn, doneLabel){
+    var done = function(){
+      var old = btn.textContent; btn.textContent = doneLabel || "Copied!";
+      setTimeout(function(){ btn.textContent = old; }, 1500);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done, function(){ fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  }
+  function fallbackCopy(text){
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch(e){}
+    document.body.removeChild(ta);
+  }
+
+  // ---- name ----
+  var nameInput = $("nameInput");
+  if (myName) nameInput.value = myName;
+  function getName(){
+    var n = nameInput.value.trim();
+    if (!n){ n = "Guest-" + Math.floor(100 + Math.random() * 900); }
+    myName = n;
+    localStorage.setItem("linkup-name", n);
+    $("myNameLabel").textContent = n;
+    return n;
+  }
+  nameInput.addEventListener("change", getName);
+
+  // ---- peer helpers ----
+  function peerLibOK(){
+    if (typeof Peer === "undefined"){
+      showErr($("homeErr"), "Connection library did not load. Check your internet and reload the page.");
+      setStatus("", "Not connected");
+      return false;
+    }
+    return true;
+  }
+  function destroyPeer(){
+    try { if (conn) conn.close(); } catch(e){}
+    try { if (peer) peer.destroy(); } catch(e){}
+    conn = null; peer = null;
+  }
+  function attachConn(c){
+    conn = c;
+    conn.on("open", function(){
+      setStatus("on", "Connected");
+      $("roomCodeSmall").textContent = roomCode;
+      getName();
+      show(chatScreen);
+      $("msgInput").focus();
+    });
+    conn.on("data", function(data){
+      if (data && typeof data.text === "string") addMsg(data, false);
+    });
+    conn.on("close", function(){ onPeerLeft(); });
+    conn.on("error", function(){ onPeerLeft(); });
+  }
+  function onPeerLeft(){
+    setStatus("", "Not connected");
+    $("leftBanner").classList.add("show");
+  }
+  function bindPeerCommon(){
+    peer.on("disconnected", function(){ try { peer.reconnect(); } catch(e){} });
+    peer.on("error", function(err){
+      if (!err) return;
+      if (err.type === "unavailable-id" && myRole === "create"){
+        // code taken — generate a fresh one and retry
+        startCreate(true);
+      } else if (err.type === "peer-unavailable" && myRole === "join"){
+        showErr($("homeErr"), "Room not found. Check the code, or ask the other person to create the room first.");
+        setStatus("", "Not connected");
+        destroyPeer();
+      } else if (err.type === "network" || err.type === "server-error" || err.type === "socket-error" || err.type === "socket-closed"){
+        var msg = "Could not reach the connection server. Check your internet and try again.";
+        if (myRole === "create" && waitScreen.classList.contains("active")) showErr($("waitErr"), msg);
+        else showErr($("homeErr"), msg);
+        setStatus("", "Not connected");
+      }
+    });
+  }
+
+  // ---- create ----
+  function startCreate(regen){
+    myRole = "create";
+    getName();
+    hideErr($("waitErr"));
+    if (!peerLibOK()) return;
+    if (regen || !roomCode) roomCode = genCode();
+    destroyPeer();
+    setStatus("wait", "Waiting…");
+    peer = new Peer("linkup-" + roomCode);
+    bindPeerCommon();
+    // show the room immediately so the user is never stuck on a blank state
+    $("roomCodeBig").textContent = roomCode;
+    $("roomLinkText").textContent = roomLink(roomCode);
+    $("waitText").textContent = "Connecting…";
+    show(waitScreen);
+    // if the connection server cannot be reached, say so plainly
+    var myPeer = peer;
+    setTimeout(function(){
+      if (myPeer && !myPeer.open && myRole === "create" && waitScreen.classList.contains("active")){
+        showErr($("waitErr"), "Could not reach the connection server. Check your internet and try again.");
+        setStatus("", "Not connected");
+      }
+    }, 10000);
+    peer.on("open", function(){
+      $("waitText").textContent = "Waiting for the other person to join…";
+      hideErr($("waitErr"));
+    });
+    peer.on("connection", function(c){ attachConn(c); });
+    peer.on("error", function(err){
+      if (err && err.type === "unavailable-id"){
+        roomCode = genCode();
+        startCreate(true);
+      }
+    });
+  }
+  $("createBtn").addEventListener("click", function(){ roomCode = null; startCreate(false); });
+
+  // ---- join ----
+  function startJoin(code){
+    code = normCode(code);
+    if (!code){ showErr($("homeErr"), "Type the room code first."); return; }
+    myRole = "join";
+    getName();
+    hideErr($("homeErr"));
+    if (!peerLibOK()) return;
+    roomCode = code;
+    destroyPeer();
+    setStatus("wait", "Joining…");
+    peer = new Peer();
+    bindPeerCommon();
+    peer.on("open", function(){
+      var c = peer.connect("linkup-" + code, { reliable: true });
+      attachConn(c);
+      // if the room does not exist, peer-unavailable fires on the peer
+      setTimeout(function(){
+        if (!conn || !conn.open){
+          if (!peer.open){
+            showErr($("homeErr"), "Could not reach the connection server. Check your internet and try again.");
+          } else {
+            showErr($("homeErr"), "Could not connect. Check the code and that the other person has the room open.");
+          }
+          setStatus("", "Not connected");
+        }
+      }, 8000);
+    });
+  }
+  $("joinBtn").addEventListener("click", function(){ startJoin($("codeInput").value); });
+  $("codeInput").addEventListener("keydown", function(e){ if (e.key === "Enter") startJoin($("codeInput").value); });
+
+  // ---- waiting screen buttons ----
+  $("copyCodeBtn").addEventListener("click", function(){ copyText(roomCode, $("copyCodeBtn")); });
+  $("shareLinkBtn").addEventListener("click", function(){
+    var link = roomLink(roomCode);
+    if (navigator.share){
+      navigator.share({ title: "LinkUp", text: "Join my LinkUp room with code " + roomCode, url: link }).catch(function(){});
+    } else {
+      copyText(link, $("shareLinkBtn"), "Link copied!");
+    }
+  });
+
+  // ---- chat ----
+  function sendMsg(){
+    var input = $("msgInput");
+    var text = input.value.trim();
+    if (!text) return;
+    if (!conn || !conn.open){
+      showErr($("homeErr"), "Not connected yet.");
+      return;
+    }
+    var data = { name: myName, text: text, time: Date.now() };
+    try { conn.send(data); } catch(e){ return; }
+    addMsg(data, true);
+    input.value = "";
+    input.focus();
+  }
+  $("sendBtn").addEventListener("click", sendMsg);
+  $("msgInput").addEventListener("keydown", function(e){ if (e.key === "Enter") sendMsg(); });
+  $("changeNameBtn").addEventListener("click", function(){
+    var n = prompt("Your name", myName);
+    if (n && n.trim()){
+      myName = n.trim();
+      localStorage.setItem("linkup-name", myName);
+      $("myNameLabel").textContent = myName;
+      nameInput.value = myName;
+    }
+  });
+  $("leaveBtn").addEventListener("click", function(){
+    destroyPeer();
+    setStatus("", "Not connected");
+    $("msgs").innerHTML = "";
+    $("leftBanner").classList.remove("show");
+    show(homeScreen);
+  });
+  $("newRoomBtn").addEventListener("click", function(){
+    destroyPeer();
+    setStatus("", "Not connected");
+    $("msgs").innerHTML = "";
+    $("leftBanner").classList.remove("show");
+    roomCode = null;
+    show(homeScreen);
+  });
+
+  // ---- auto-join from link ?room=CODE ----
+  (function(){
+    var m = new URLSearchParams(window.location.search).get("room");
+    if (m){
+      var code = normCode(m);
+      if (code){
+        $("codeInput").value = code;
+        if (!myName){
+          myName = "Guest-" + Math.floor(100 + Math.random() * 900);
+          localStorage.setItem("linkup-name", myName);
+          nameInput.value = myName;
+        }
+        startJoin(code);
+      }
+    }
+  })();
+})();
+</script>
+</body>
+</html>
