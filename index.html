@@ -132,7 +132,7 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
 (function(){
   "use strict";
   var WORDS = ["mango","blue","coral","sunny","river","cloud","star","moon","peach","mint","amber","ruby","pearl","ocean","forest","meadow","ember","frost","willow","hazel","ivory","comet","breeze","harbor","velvet","cinder","maple","jasper","lumen","onyx","sable","tulip"];
-  var BASE_URL = "https://sauravhhh.github.io/LinkUp/";
+  var BASE_URL = "https://sauravhhh.com/LinkUp/";
 
   var peer = null, conn = null, myRole = null, roomCode = null;
   var myName = localStorage.getItem("linkup-name") || "";
@@ -340,7 +340,7 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
     var link = roomLink(roomCode);
     var both = "Join my LinkUp room!\nCode: " + roomCode + "\nLink: " + link;
     if (navigator.share){
-      navigator.share({ title: "LinkUp", text: both, url: link }).catch(function(){});
+      navigator.share({ title: "LinkUp", text: both }).catch(function(){});
     } else {
       copyText(both, $("shareLinkBtn"), "Code & link copied!");
     }
