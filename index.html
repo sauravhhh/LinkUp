@@ -57,6 +57,14 @@ input[type=text]:focus{border-color:var(--accent)}
 .voice-btn{display:inline-flex;align-items:center;gap:6px}
 .voice-toast{background:#f0fdfa;border:1px solid #99f6e4;color:var(--accent-dark);font-size:14px;font-weight:600;border-radius:10px;padding:10px 14px;margin:10px 0;display:none;text-align:center}
 .voice-toast.show{display:block}
+.call-bar{display:none;align-items:center;justify-content:space-between;gap:10px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:12px 14px;margin:10px 0}
+.call-bar.show{display:flex}
+.call-title{font-size:16px;font-weight:800}
+.call-sub{font-size:13px;color:var(--grey);margin-top:1px}
+.call-btns{display:flex;gap:8px;flex-shrink:0}
+.btn.accept{background:#16a34a;color:#fff}
+.btn.decline{background:#dc2626;color:#fff}
+#remoteAudio{display:none}
 #nextBtn{display:none}
 .rand-sub{color:var(--grey);font-size:13px;line-height:1.5;margin-top:10px;text-align:center}
 /* chat */
@@ -152,8 +160,21 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
         <button class="btn ghost small" id="leaveBtn">Leave</button>
       </div>
     </div>
+    <div class="call-bar" id="callBar">
+      <div class="call-info">
+        <div class="call-title" id="callTitle">Voice call</div>
+        <div class="call-sub" id="callSub">Calling…</div>
+      </div>
+      <div class="call-btns">
+        <button class="btn ghost small" id="muteBtn">Mute</button>
+        <button class="btn small accept" id="acceptBtn">Accept</button>
+        <button class="btn small decline" id="declineBtn">Decline</button>
+        <button class="btn small decline" id="endCallBtn">End</button>
+      </div>
+    </div>
+    <audio id="remoteAudio" autoplay playsinline></audio>
     <div class="left-banner" id="leftBanner">The other person left. <button class="btn ghost small" id="newRoomBtn" style="margin-left:8px">New room</button></div>
-    <div class="voice-toast" id="voiceToast">Voice calling is coming soon.</div>
+    <div class="voice-toast" id="voiceToast"></div>
     <div id="msgs"></div>
     <div class="composer">
       <input type="text" id="msgInput" placeholder="Type a message…" autocomplete="off">
@@ -280,6 +301,7 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
     return true;
   }
   function destroyPeer(){
+    cleanupCall();
     stopRandomScan();
     conns.slice().forEach(function(c){ try { c.close(); } catch(e){} });
     conns = [];
@@ -328,6 +350,22 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
     if (c.open) onOpen();
     c.on("data", function(data){
       if (data && data.type === "presence" && typeof data.count === "number"){ setOnline(data.count); return; }
+      if (data && data.type === "call-declined"){
+        if (callState === "calling"){ cleanupCall(); showCallToast("Call declined."); }
+        return;
+      }
+      if (data && data.type === "call-busy"){
+        if (callState === "calling"){ cleanupCall(); showCallToast("They are on another call."); }
+        return;
+      }
+      if (data && data.type === "call-cancelled"){
+        if (callState === "incoming"){ cleanupCall(); showCallToast("Call cancelled."); }
+        return;
+      }
+      if (data && data.type === "call-ended"){
+        if (callState){ cleanupCall(); showCallToast("Call ended."); }
+        return;
+      }
       if (data && typeof data.text === "string") addMsg(data, false);
     });
     c.on("close", function(){ removeConn(c); });
@@ -358,10 +396,12 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
     }
   }
   function onPeerLeft(){
+    cleanupCall();
     setStatus("", "Not connected");
     $("leftBanner").classList.add("show");
   }
   function bindPeerCommon(){
+    peer.on("call", handleIncomingCall);
     peer.on("disconnected", function(){ try { peer.reconnect(); } catch(e){} });
     peer.on("error", function(err){
       if (!err) return;
@@ -495,13 +535,169 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
       nameInput.value = myName;
     }
   });
-  // voice button — calling itself comes later
-  var voiceToastTimer = null;
-  $("voiceBtn").addEventListener("click", function(){
+  // ---- voice call (peer-to-peer, encrypted, nothing saved) ----
+  var mediaConn = null, incomingCall = null, localStream = null;
+  var callState = null; // "calling" | "incoming" | "connecting" | "connected"
+  var callTimer = null, callStartedAt = 0, voiceToastTimer = null;
+
+  function showCallToast(msg){
     var toast = $("voiceToast");
+    toast.textContent = msg;
     toast.classList.add("show");
     if (voiceToastTimer) clearTimeout(voiceToastTimer);
     voiceToastTimer = setTimeout(function(){ toast.classList.remove("show"); }, 2500);
+  }
+  function sendSignal(type){
+    conns.forEach(function(c){ try { if (c.open) c.send({ type: type }); } catch(e){} });
+  }
+  function setCallUI(){
+    var bar = $("callBar");
+    if (!callState){ bar.classList.remove("show"); return; }
+    bar.classList.add("show");
+    $("muteBtn").style.display = (callState === "connected" || callState === "connecting") ? "block" : "none";
+    $("acceptBtn").style.display = callState === "incoming" ? "block" : "none";
+    $("declineBtn").style.display = callState === "incoming" ? "block" : "none";
+    $("endCallBtn").style.display = callState === "incoming" ? "none" : "block";
+    if (callState === "calling"){
+      $("callTitle").textContent = "Voice call";
+      $("callSub").textContent = "Calling…";
+    } else if (callState === "incoming"){
+      $("callTitle").textContent = "Incoming voice call";
+      $("callSub").textContent = "Tap Accept to talk";
+    } else if (callState === "connecting"){
+      $("callTitle").textContent = "Voice call";
+      $("callSub").textContent = "Connecting…";
+    }
+  }
+  function callTimeText(){
+    var s = Math.max(0, Math.floor((Date.now() - callStartedAt) / 1000));
+    var m = Math.floor(s / 60); s = s % 60;
+    return (m < 10 ? "0" + m : m) + ":" + (s < 10 ? "0" + s : s);
+  }
+  function startCallTimer(){
+    if (callTimer) clearInterval(callTimer);
+    var tick = function(){
+      var track = localStream && localStream.getAudioTracks()[0];
+      var muted = track && !track.enabled;
+      $("callSub").textContent = (muted ? "Muted · " : "") + callTimeText();
+    };
+    tick();
+    callTimer = setInterval(tick, 1000);
+  }
+  function cleanupCall(){
+    if (callTimer){ clearInterval(callTimer); callTimer = null; }
+    if (mediaConn){ try { mediaConn.close(); } catch(e){} mediaConn = null; }
+    if (incomingCall){ try { incomingCall.close(); } catch(e){} incomingCall = null; }
+    if (localStream){
+      localStream.getTracks().forEach(function(t){ try { t.stop(); } catch(e){} });
+      localStream = null;
+    }
+    var audio = $("remoteAudio");
+    try { audio.pause(); audio.srcObject = null; } catch(e){}
+    callState = null;
+    $("muteBtn").textContent = "Mute";
+    setCallUI();
+  }
+  function bindMediaConn(mc){
+    mc.on("stream", function(remoteStream){
+      var audio = $("remoteAudio");
+      audio.srcObject = remoteStream;
+      var p = audio.play();
+      if (p && p.catch) p.catch(function(){});
+      if (callState !== "connected"){
+        callState = "connected";
+        callStartedAt = Date.now();
+        $("callTitle").textContent = "Voice call";
+        setCallUI();
+        startCallTimer();
+      }
+    });
+    mc.on("close", function(){
+      if (callState){ cleanupCall(); showCallToast("Call ended."); }
+    });
+    mc.on("error", function(){
+      if (callState){ cleanupCall(); showCallToast("Call failed."); }
+    });
+  }
+  function getMic(){
+    return navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  }
+  function startVoiceCall(){
+    if (callState) return;
+    var open = conns.filter(function(c){ return c.open; });
+    if (!peer || !open.length){ showCallToast("Connect with someone first, then call."); return; }
+    if (open.length > 1){ showCallToast("Voice calls are one-to-one for now."); return; }
+    var target = open[0].peer;
+    getMic().then(function(stream){
+      localStream = stream;
+      callState = "calling";
+      setCallUI();
+      mediaConn = peer.call(target, stream);
+      if (!mediaConn){
+        cleanupCall();
+        showCallToast("Could not start the call. Try again.");
+        return;
+      }
+      bindMediaConn(mediaConn);
+    }).catch(function(){
+      showCallToast("Microphone permission is needed for voice calls.");
+    });
+  }
+  function handleIncomingCall(call){
+    // both called at the same moment — smaller peer id takes the incoming
+    // call and drops its own outgoing one, so exactly one call survives
+    if (callState === "calling" && peer && peer.id && peer.id < call.peer){
+      cleanupCall();
+    }
+    if (callState){
+      try { call.close(); } catch(e){}
+      sendSignal("call-busy");
+      return;
+    }
+    incomingCall = call;
+    callState = "incoming";
+    if (!chatScreen.classList.contains("active")){ show(chatScreen); setChatMode(); }
+    setCallUI();
+    try { if (navigator.vibrate) navigator.vibrate([250, 120, 250]); } catch(e){}
+  }
+  $("voiceBtn").addEventListener("click", startVoiceCall);
+  $("acceptBtn").addEventListener("click", function(){
+    if (!incomingCall) return;
+    var call = incomingCall;
+    getMic().then(function(stream){
+      localStream = stream;
+      mediaConn = call;
+      incomingCall = null;
+      callState = "connecting";
+      setCallUI();
+      bindMediaConn(call);
+      call.answer(stream);
+    }).catch(function(){
+      showCallToast("Microphone permission is needed for voice calls.");
+      if (incomingCall){ try { incomingCall.close(); } catch(e){} incomingCall = null; }
+      sendSignal("call-declined");
+      callState = null;
+      setCallUI();
+    });
+  });
+  $("declineBtn").addEventListener("click", function(){
+    if (incomingCall){ try { incomingCall.close(); } catch(e){} incomingCall = null; }
+    sendSignal("call-declined");
+    callState = null;
+    setCallUI();
+  });
+  $("endCallBtn").addEventListener("click", function(){
+    sendSignal(callState === "calling" ? "call-cancelled" : "call-ended");
+    cleanupCall();
+    showCallToast("Call ended.");
+  });
+  $("muteBtn").addEventListener("click", function(){
+    if (!localStream) return;
+    var track = localStream.getAudioTracks()[0];
+    if (!track) return;
+    track.enabled = !track.enabled;
+    $("muteBtn").textContent = track.enabled ? "Mute" : "Unmute";
+    if (callState === "connected") startCallTimer();
   });
   // logo = back to homepage, from any screen
   $("logoBtn").addEventListener("click", function(){
