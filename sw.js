@@ -1,6 +1,6 @@
 // LinkUp service worker — app shell cache so LinkUp installs and opens offline.
 // Pages are network-first so updates show up; assets are cache-first.
-const CACHE = "linkup-v1";
+const CACHE = "linkup-v2";
 const SHELL = [
   "./",
   "./index.html",
