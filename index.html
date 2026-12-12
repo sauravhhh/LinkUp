@@ -13,7 +13,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Ar
 /* header */
 header{display:flex;align-items:center;justify-content:space-between;padding:16px 0 8px}
 .logo-row{display:flex;align-items:center;gap:10px}
-.logo{font-size:26px;font-weight:800;letter-spacing:-.5px}
+.logo{font-size:26px;font-weight:800;letter-spacing:-.5px;background:none;border:none;cursor:pointer;font-family:inherit;padding:0;color:var(--ink)}
 .logo span{color:var(--accent)}
 .status{font-size:13px;color:var(--grey);display:flex;align-items:center;gap:6px}
 .dot{width:9px;height:9px;border-radius:50%;background:#ccc;display:inline-block}
@@ -81,7 +81,7 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
 <div class="wrap">
   <header>
     <div class="logo-row">
-      <div class="logo">Link<span>Up</span></div>
+      <button class="logo" id="logoBtn" aria-label="LinkUp — back to homepage">Link<span>Up</span></button>
       <span class="badge"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Encrypted</span>
     </div>
     <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Not connected</span></div>
@@ -489,6 +489,18 @@ footer{text-align:center;font-size:12px;color:#bbb;padding:10px 0 16px}
       $("myNameLabel").textContent = myName;
       nameInput.value = myName;
     }
+  });
+  // logo = back to homepage, from any screen
+  $("logoBtn").addEventListener("click", function(){
+    randomEnding = true;
+    destroyPeer();
+    roomCode = null;
+    myRole = null;
+    setStatus("", "Not connected");
+    $("msgs").innerHTML = "";
+    $("leftBanner").classList.remove("show");
+    hideErr($("homeErr"));
+    show(homeScreen);
   });
   $("leaveBtn").addEventListener("click", function(){
     randomEnding = true;
